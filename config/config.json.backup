@@ -1,0 +1,41 @@
+{
+  "MAX_WORKERS": 4,
+  "QUEUE_SIZE": 10000,
+  "BATCH_SIZE": 50,
+  "LOG_PATH": "logs",
+  "LOG_FILE_PATTERN": "*.csv",
+  "RETRY_ATTEMPTS": 3,
+  "RETRY_DELAY": 1.0,
+  "PROCESSING_TIMEOUT": 30,
+  "YAML_PATH": "config/config.yaml",
+  "ORDER_BOOK_DB_PATH": "database/order_book.db",
+  "ENABLE_TRADETRON": false,
+  "ENABLE_ALGOTEST": true,
+  "ALGOTEST_CONFIG": {
+    "TIMEOUT": 10,
+    "BASE_URL": "https://api.algotest.in",
+    "METHOD": "POST",
+    "RATE_LIMITER_ACTIVE": false,
+    "RATE_LIMIT": 0,
+    "RATE_LIMIT_PERIOD": 60,
+    "GROUPING_ENABLED": false,
+    "GROUP_LIMIT": 0,
+    "ALGOTEST_COUNTER_SIZE": 6,
+    "ORDER_DELAY_SECONDS": 0.0
+  },
+  "TRADETRON_CONFIG": {},
+  "allowed_weekdays": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "trading_start_time": "09:15",
+  "trading_end_time": "15:30",
+  "enable_premarket": true,
+  "premarket_start": "09:00",
+  "enable_postmarket": true,
+  "postmarket_end": "16:00",
+  "ZEROMQ_ADDRESS": "tcp://127.0.0.1:5555"
+}
