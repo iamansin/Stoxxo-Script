@@ -67,13 +67,20 @@ class ConfigManager:
         
     # --- NEW METHOD: Load Hashed Credentials ---
     def load_auth_config(self) -> Dict[str, str]:
-        """Load authentication credentials (username: hashed_password)"""
+        """
+        Load authentication credentials (username: hashed_password).
+        Default credentials: username='admin', password='admin'
+        """
         try:
+            # Default hash for 'admin' password (bcrypt hash of 'admin')
+            # This is the default password that will be set on first run
+            default_hash = "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU7667oPK45K"
+            default_config = {"admin": default_hash}
+            
             if not Path(self.auth_json_path).exists():
-                # Default Hashed Credential for 'admin' with password 'admin'
-                default_hash = bcrypt.hashpw("admin".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-                default_config = {"admin": default_hash}
+                # Create default config file with admin/admin credentials
                 self.save_auth_config(default_config)
+                logger.info("Created default auth config with admin/admin credentials")
                 return default_config
             
             with open(self.auth_json_path, 'r') as f:
@@ -87,12 +94,15 @@ class ConfigManager:
                     new_config = {username: password_hash}
                     # Save in new format
                     self.save_auth_config(new_config)
+                    logger.info(f"Converted auth config from old format to new format for user: {username}")
                     return new_config
                 
                 return config
         except Exception as e:
             st.error(f"Error loading Auth config: {e}")
-            return {}
+            logger.error(f"Error loading auth config: {e}")
+            # Return default config on error
+            return {"admin": "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU7667oPK45K"}
 
     # --- NEW METHOD: Save Hashed Credentials ---
     def save_auth_config(self, auth_config: Dict[str, str]) -> bool:
@@ -596,33 +606,36 @@ def render_user_management(config_manager: ConfigManager):
         new_password = st.text_input("New Password", type="password")
         confirm_password = st.text_input("Confirm New Password", type="password")
             
-    
-        submitted = st.form_submit_button("Change Password", type="primary", width='stretch')
+        submitted = st.form_submit_button("Change Password", type="primary")
 
-        if submitted:
-            # 1. Check current password
-            if not check_credentials_hash(current_user, old_password, auth_config):
-                st.error("❌ Current password is incorrect.")
-            # 2. Check new password validity
-            elif len(new_password) < 8:
-                st.error("❌ New password must be at least 8 characters long.")
-            # 3. Check new password confirmation
-            elif new_password != confirm_password:
-                st.error("❌ New password and confirmation do not match.")
+    if submitted:
+        # 1. Check if user exists
+        if current_user not in auth_config:
+            st.error("❌ User not found in authentication config.")
+        # 2. Check current password
+        elif not check_credentials_hash(current_user, old_password, auth_config):
+            st.error("❌ Current password is incorrect.")
+        # 3. Check new password validity
+        elif len(new_password) < 8:
+            st.error("❌ New password must be at least 8 characters long.")
+        # 4. Check new password confirmation
+        elif new_password != confirm_password:
+            st.error("❌ New password and confirmation do not match.")
+        else:
+            # 5. Hash and save new password
+            hashed_new_password = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            
+            # Update the config in memory
+            new_auth_config = auth_config.copy()
+            new_auth_config[current_user] = hashed_new_password
+            
+            if config_manager.save_auth_config(new_auth_config):
+                st.success("✅ Password changed successfully! Please login with your new password on next session.")
+                st.toast("Password updated!", icon="🔒")
+                time.sleep(1)
+                st.rerun()
             else:
-                # 4. Hash and save new password
-                hashed_new_password = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-                
-                # Update the config in memory
-                new_auth_config = auth_config.copy()
-                new_auth_config[current_user] = hashed_new_password
-                
-                if config_manager.save_auth_config(new_auth_config):
-                    st.success("✅ Password changed successfully! Please login with your new password on next session.")
-                    st.toast("Password updated!", icon="🔒")
-                    st.rerun()
-                else:
-                    st.error("An error occurred while saving the new password.")
+                st.error("❌ An error occurred while saving the new password.")
                     
 
 

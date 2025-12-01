@@ -21,26 +21,29 @@ REM ============================================
 echo [0/7] Checking for stale PID files...
 
 if exist "app.pid" (
-    echo Found PID file. Checking if process is still running...
+    echo Found PID file. Checking if any processes are still running...
     
-    REM Read PID from file
-    set /p STALE_PID=<app.pid
+    REM Read all PIDs from file and check each one
+    set FOUND_RUNNING=0
+    for /f "tokens=*" %%p in (app.pid) do (
+        REM Check if process exists
+        tasklist /FI "PID eq %%p" 2>nul | find /I /N "python" >nul
+        if !ERRORLEVEL! equ 0 (
+            echo WARNING: Application appears to be already running (PID: %%p^)
+            echo If this is incorrect, manually delete app.pid and try again.
+            set FOUND_RUNNING=1
+        )
+    )
     
-    REM Check if process exists
-    tasklist /FI "PID eq !STALE_PID!" 2>nul | find /I /N "app.py" >nul
-    if %ERRORLEVEL% neq 0 (
-        echo Stale PID file detected. Cleaning up...
-        del /f /q app.pid 2>nul
-        echo ✓ Stale PID file removed.
-    ) else (
-        echo WARNING: Application appears to be already running (PID: !STALE_PID!^)
-        echo If this is incorrect, manually delete app.pid and try again.
+    if !FOUND_RUNNING! equ 1 (
         echo.
         pause
         exit /b 1
+    ) else (
+        echo ✓ No running processes found in PID file.
     )
 ) else (
-    echo ✓ No stale PID files found.
+    echo ✓ No PID file found.
 )
 echo.
 

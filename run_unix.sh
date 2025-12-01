@@ -21,37 +21,32 @@ echo ""
 echo "[0/7] Checking for stale PID files..."
 
 if [ -f "app.pid" ]; then
-    echo "Found PID file. Checking if process is still running..."
+    echo "Found PID file. Checking if any processes are still running..."
     
-    # Read PID from file
-    STALE_PID=$(cat app.pid 2>/dev/null || echo "")
-    
-    if [ -n "$STALE_PID" ]; then
-        # Check if process exists and is our app
-        if ps -p "$STALE_PID" -o comm= 2>/dev/null | grep -q "python"; then
-            # Check if it's actually running app.py
-            if ps -p "$STALE_PID" -o args= 2>/dev/null | grep -q "app.py"; then
-                echo "⚠ WARNING: Application appears to be already running (PID: $STALE_PID)"
-                echo "If this is incorrect, manually delete app.pid and try again."
-                echo ""
-                exit 1
-            else
-                echo "Stale PID file detected (process exists but not our app). Cleaning up..."
-                rm -f app.pid
-                echo "✓ Stale PID file removed."
+    # Read all PIDs from file and check each one
+    FOUND_RUNNING=0
+    while IFS= read -r STALE_PID; do
+        if [ -n "$STALE_PID" ]; then
+            # Check if process exists and is our app
+            if ps -p "$STALE_PID" -o comm= 2>/dev/null | grep -q "python"; then
+                # Check if it's actually running app.py
+                if ps -p "$STALE_PID" -o args= 2>/dev/null | grep -q "app.py"; then
+                    echo "⚠ WARNING: Application appears to be already running (PID: $STALE_PID)"
+                    echo "If this is incorrect, manually delete app.pid and try again."
+                    FOUND_RUNNING=1
+                fi
             fi
-        else
-            echo "Stale PID file detected (process not running). Cleaning up..."
-            rm -f app.pid
-            echo "✓ Stale PID file removed."
         fi
+    done < app.pid
+    
+    if [ $FOUND_RUNNING -eq 1 ]; then
+        echo ""
+        exit 1
     else
-        echo "PID file is empty. Cleaning up..."
-        rm -f app.pid
-        echo "✓ Empty PID file removed."
+        echo "✓ No running processes found in PID file."
     fi
 else
-    echo "✓ No stale PID files found."
+    echo "✓ No PID file found."
 fi
 echo ""
 

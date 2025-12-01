@@ -112,7 +112,7 @@ class OrderLogProcessor:
 
 def setup_logging(
     log_level: str = "INFO",
-    base_log_dir: str = "logs_folder",
+    base_log_dir: str = "logs",
     rotation: str = "00:00",  # Rotate at midnight
     retention: str = "30 days",
     enable_console: bool = True
