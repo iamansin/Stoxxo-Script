@@ -1,0 +1,18 @@
+[server]
+# Increase max upload size to 500MB (default is 200MB)
+maxUploadSize = 500
+
+# Enable CORS for local development
+enableCORS = false
+enableXsrfProtection = false
+
+# Increase message size limit
+maxMessageSize = 500
+
+[browser]
+# Disable usage stats collection
+gatherUsageStats = false
+
+[runner]
+# Increase timeout for long-running operations
+fastReruns = true

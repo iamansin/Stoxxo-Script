@@ -84,13 +84,16 @@ def parse_stoxxo_csv(file_path_or_buffer, config_path: str = "config/config.yaml
         
         # Read CSV file
         df = pd.read_csv(file_path_or_buffer)
+        logger.info(f"CSV loaded: {df.shape[0]} rows, {df.shape[1]} columns")
         
         # Validate required columns
         required_columns = ['Symbol', 'Net Qty', 'UserID']
         missing_columns = [col for col in required_columns if col not in df.columns]
         
         if missing_columns:
-            raise ValueError(f"Missing required columns: {', '.join(missing_columns)}")
+            error_msg = f"Missing required columns: {', '.join(missing_columns)}"
+            logger.error(f"{error_msg}. Found: {list(df.columns)}")
+            raise ValueError(error_msg)
         
         positions = []
         errors = []
@@ -138,21 +141,18 @@ def parse_stoxxo_csv(file_path_or_buffer, config_path: str = "config/config.yaml
             except Exception as e:
                 error_msg = f"Row {row_number}: {str(e)}"
                 errors.append(error_msg)
-                logger.warning(f"Error parsing CSV row {row_number}: {e}")
+                logger.warning(f"Row {row_number} parse error: {e}")
                 continue
         
-        # If there were errors, log them
         if errors:
-            logger.warning(f"CSV parsing completed with {len(errors)} errors:")
-            for error in errors:
-                logger.warning(f"  - {error}")
+            logger.warning(f"Parsed with {len(errors)} errors")
         
-        logger.info(f"Successfully parsed {len(positions)} positions from CSV")
+        logger.info(f"Successfully parsed {len(positions)} positions")
         
         return positions, errors
         
-    except pd.errors.EmptyDataError:
-        logger.error("CSV file is empty")
+    except pd.errors.EmptyDataError as e:
+        logger.error(f"CSV file is empty: {e}")
         raise ValueError("CSV file is empty")
     except pd.errors.ParserError as e:
         logger.error(f"CSV parsing error: {e}")

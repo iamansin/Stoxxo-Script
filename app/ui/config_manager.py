@@ -23,6 +23,25 @@ _app_root = _current_file.parent.parent.parent
 if str(_app_root) not in sys.path:
     sys.path.insert(0, str(_app_root))
 
+# Configure logging for UI
+logger.remove()  # Remove default handler
+logger.add(
+    sys.stderr,
+    format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <level>{message}</level>",
+    level="INFO",
+    colorize=True
+)
+# Also log to file for debugging
+ui_log_path = _app_root / "logs" / "ui_debug.log"
+ui_log_path.parent.mkdir(parents=True, exist_ok=True)
+logger.add(
+    str(ui_log_path),
+    format="{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {message}",
+    level="INFO",
+    rotation="10 MB",
+    retention="3 days"
+)
+
 from app.ui.zeromq_sender import ZeroMQSender
 from app.ui.order_book_client import OrderBookClient
 from app.ui.position_parser import parse_stoxxo_csv, calculate_differences
@@ -1700,10 +1719,17 @@ def render_position_correction(config_manager: ConfigManager):
         
     if uploaded_file and selected_strategy:
         try:
+            logger.info(f"Processing CSV: {uploaded_file.name} ({uploaded_file.size} bytes) for strategy: {selected_strategy}")
+            
+            # Reset file pointer to beginning (important!)
+            uploaded_file.seek(0)
+            
             # Parse CSV with correct config path
-            stoxxo_positions, errors = parse_stoxxo_csv(uploaded_file, config_path=self.config_yaml_path)
+            stoxxo_positions, errors = parse_stoxxo_csv(uploaded_file, config_path=config_manager.config_yaml_path)
+            logger.info(f"Parsed {len(stoxxo_positions)} positions with {len(errors)} errors")
             
             if errors:
+                logger.warning(f"CSV parsing errors: {errors}")
                 with st.expander("⚠️ CSV Parsing Errors", expanded=True):
                     for err in errors:
                         st.error(err)
@@ -1713,8 +1739,11 @@ def render_position_correction(config_manager: ConfigManager):
                 filtered_positions = [pos for pos in stoxxo_positions if pos['strategy'] == selected_strategy]
                 
                 if not filtered_positions:
+                    available_strategies = list(set([pos['strategy'] for pos in stoxxo_positions]))
+                    logger.warning(f"No positions for '{selected_strategy}'. Available: {available_strategies}")
                     st.warning(f"⚠️ No positions found for strategy '{selected_strategy}' in the uploaded CSV.")
                     st.info(f"Found {len(stoxxo_positions)} positions for other strategies. Please select the correct strategy.")
+                    st.info(f"Available strategies in CSV: {', '.join(available_strategies)}")
                     return
                 
                 st.subheader(f"Preview Uploaded Positions for {selected_strategy}")
@@ -1725,28 +1754,41 @@ def render_position_correction(config_manager: ConfigManager):
                     with st.spinner("Fetching order book positions..."):
                         # Initialize client
                         json_config = config_manager.load_json_config()
-                        # Use PathResolver to get database path
                         db_path_config = json_config.get('ORDER_BOOK_DB_PATH', 'order_book.db')
-                        # If it's a relative path, resolve it using PathResolver
                         if Path(db_path_config).is_absolute():
                             db_path = db_path_config
                         else:
                             db_path = str(config_manager.path_resolver.get_database_path(db_path_config))
-                        client = OrderBookClient(db_path)
                         
-                        # Run async query for selected strategy only
+                        client = OrderBookClient(db_path)
                         orderbook_positions = asyncio.run(client.query_positions(selected_strategy))
                         
                         # Calculate differences using ONLY filtered positions
                         differences = calculate_differences(filtered_positions, orderbook_positions)
+                        logger.info(f"Comparison complete: {len(differences)} discrepancies found")
                         
                         # Store in session state
                         st.session_state.position_differences = differences
                         st.session_state.comparison_done = True
                         st.session_state.selected_strategy = selected_strategy
+            else:
+                st.warning("No valid positions found in CSV file")
                         
+        except ValueError as ve:
+            logger.error(f"ValueError processing file: {ve}", exc_info=True)
+            st.error(f"❌ Validation Error: {ve}")
+            with st.expander("🔍 Error Details"):
+                st.code(str(ve))
+        except pd.errors.ParserError as pe:
+            logger.error(f"CSV Parser Error: {pe}", exc_info=True)
+            st.error(f"❌ CSV Format Error: {pe}")
+            st.info("Please ensure your CSV has columns: Symbol, Net Qty, UserID")
         except Exception as e:
-            st.error(f"Error processing file: {e}")
+            logger.error(f"Unexpected error processing file: {e}", exc_info=True)
+            st.error(f"❌ Error processing file: {type(e).__name__}: {e}")
+            with st.expander("🔍 Full Error Details"):
+                import traceback
+                st.code(traceback.format_exc())
             
     # Display Comparison l̥
     if st.session_state.get('comparison_done', False) and 'position_differences' in st.session_state:

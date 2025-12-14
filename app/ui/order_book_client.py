@@ -20,7 +20,7 @@ class OrderBookClient:
     Designed for use in the Streamlit application.
     """
     
-    def __init__(self, db_path: str = "database/order_book.db"):
+    def __init__(self, db_path: str = "order_book.db"):
         """
         Initialize Order Book Client.
         
