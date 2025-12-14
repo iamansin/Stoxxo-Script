@@ -16,6 +16,8 @@ import copy
 import pandas as pd
 import atexit
 from loguru import logger
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 # Fix imports to work when run as Streamlit script
 _current_file = Path(__file__).resolve()
@@ -46,6 +48,34 @@ from app.ui.zeromq_sender import ZeroMQSender
 from app.ui.order_book_client import OrderBookClient
 from app.ui.position_parser import parse_stoxxo_csv, calculate_differences
 from app.utils.path_resolver import PathResolver
+
+# Add timeout decorator for operations that might hang
+import functools
+import signal
+
+def timeout_handler(signum, frame):
+    raise TimeoutError("Operation timed out")
+
+def with_timeout(timeout_seconds=30):
+    """Decorator to add timeout to functions"""
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            # Set up timeout signal (Unix only)
+            if hasattr(signal, 'SIGALRM'):
+                old_handler = signal.signal(signal.SIGALRM, timeout_handler)
+                signal.alarm(timeout_seconds)
+            
+            try:
+                result = func(*args, **kwargs)
+                return result
+            finally:
+                # Clean up timeout signal (Unix only)
+                if hasattr(signal, 'SIGALRM'):
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, old_handler)
+        return wrapper
+    return decorator
 
 class ConfigManager:
     """Manages configuration files and application lifecycle"""
@@ -677,6 +707,9 @@ def check_credentials_hash(username, password, auth_config):
 def login_form(config_manager: ConfigManager):
     """Renders the login form and handles submission."""
     
+    # Clear any existing elements to prevent conflicts
+    st.empty()
+    
     st.markdown("""
         <style>
         /* CSS to center the login box for a cleaner look */
@@ -693,21 +726,25 @@ def login_form(config_manager: ConfigManager):
         }
         </style>
         <div class="login-container">
-            <h1 style='text-align: center; color: #1f77b4;'>Login</h1>
+            <h1 style='text-align: center; color: #1f77b4;'>Stoxxo Order Processor</h1>
         </div>
     """, unsafe_allow_html=True)
 
-    auth_config = config_manager.load_auth_config()
+    try:
+        auth_config = config_manager.load_auth_config()
+    except Exception as e:
+        st.error(f"❌ Error loading authentication config: {e}")
+        return
 
     col1, col2, col3 = st.columns([1, 2, 1])
     
     with col2:
         st.markdown("<div style='margin-top: 100px;'></div>", unsafe_allow_html=True)
-        with st.form("login_form"):
+        with st.form("login_form", clear_on_submit=True):
             st.subheader("Enter Credentials")
-            username = st.text_input("Username", key="login_username")
-            password = st.text_input("Password", type="password", key="login_password")
-            submitted = st.form_submit_button("Log In", type="primary", width='stretch')
+            username = st.text_input("Username", key="login_username", placeholder="admin")
+            password = st.text_input("Password", type="password", key="login_password", placeholder="admin")
+            submitted = st.form_submit_button("Log In", type="primary", use_container_width=True)
 
             if submitted:
                 if not username or not password:
@@ -715,26 +752,60 @@ def login_form(config_manager: ConfigManager):
                 elif check_credentials_hash(username, password, auth_config):
                     st.session_state['logged_in'] = True
                     st.session_state['username'] = username
-                    st.toast(f"Welcome, {username}!", icon="👋")
+                    st.success(f"✅ Welcome, {username}!")
+                    time.sleep(1)  # Brief pause to show success message
                     st.rerun()
                 else:
                     st.error("❌ Incorrect Username or Password")
+                    
+        # Show default credentials hint
+        st.info("💡 Default credentials: admin / admin")
 
-# Session State Initialization 
+# Session State Initialization - Initialize all required states early
 if 'logged_in' not in st.session_state:
     st.session_state['logged_in'] = False
 if 'username' not in st.session_state:
     st.session_state['username'] = None
+if 'app_initialized' not in st.session_state:
+    st.session_state['app_initialized'] = False
+
+# Async helper function to run async operations in a separate thread
+def run_async_in_thread(coro):
+    """Run async coroutine in a separate thread to avoid event loop conflicts"""
+    def run_in_thread():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            return loop.run_until_complete(coro)
+        finally:
+            loop.close()
+    
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(run_in_thread)
+        return future.result(timeout=30)  # 30 second timeout
 
 def main():
     """Main application entry point"""
     
-        # Initialize session state
+    # Set page config first, before any other Streamlit calls
+    st.set_page_config(
+        page_title="Stoxxo Order Processor",
+        page_icon="📊",
+        layout="wide",
+        initial_sidebar_state="expanded"
+    )
+    
+    # Initialize session state
     if 'config_manager' not in st.session_state:
-        # Initialize PathResolver with app root (two levels up from this file)
-        app_root = Path(__file__).resolve().parent.parent.parent
-        path_resolver = PathResolver(app_root)
-        st.session_state.config_manager = ConfigManager(path_resolver)
+        try:
+            # Initialize PathResolver with app root (two levels up from this file)
+            app_root = Path(__file__).resolve().parent.parent.parent
+            path_resolver = PathResolver(app_root)
+            st.session_state.config_manager = ConfigManager(path_resolver)
+            st.session_state.app_initialized = True
+        except Exception as e:
+            st.error(f"❌ Failed to initialize application: {e}")
+            st.stop()
     
     if 'app_pid' not in st.session_state:
         st.session_state.app_pid = None
@@ -744,17 +815,10 @@ def main():
     
     config_manager = st.session_state.config_manager
     
-        # 2. CHECK LOGIN STATUS
+    # CHECK LOGIN STATUS
     if not st.session_state.logged_in:
         login_form(config_manager) # Show login form
         return # STOP execution of the rest of the app
-    
-    st.set_page_config(
-        page_title="Stoxxo Order Processor",
-        page_icon="📊",
-        layout="wide",
-        initial_sidebar_state="expanded"
-    )
     
     
     # Custom CSS
@@ -829,6 +893,38 @@ def main():
         
         if st.button("🔄 Reload Configs", width='stretch'):
             st.rerun()
+            
+        st.divider()
+        
+        st.header("🔧 Diagnostics")
+        if st.button("🧪 Test Backend Connection", width='stretch'):
+            with st.spinner("Testing backend connection..."):
+                try:
+                    json_config = config_manager.load_json_config()
+                    zmq_address = json_config.get('ZEROMQ_ADDRESS', 'tcp://127.0.0.1:5555')
+                    
+                    async def test_connection():
+                        try:
+                            async with ZeroMQSender(zmq_address) as sender:
+                                # Send a simple ping message
+                                return await sender.send_single_order({
+                                    'test': True,
+                                    'message': 'connection_test'
+                                })
+                        except Exception:
+                            return False
+                    
+                    success = run_async_in_thread(test_connection())
+                    
+                    if success:
+                        st.success("✅ Backend connection successful!")
+                    else:
+                        st.error("❌ Backend connection failed!")
+                        st.info("Make sure the backend application is running.")
+                        
+                except Exception as e:
+                    st.error(f"❌ Connection test failed: {e}")
+                    st.info("Check your ZeroMQ configuration and backend status.")
             
         st.divider()
         # --- NEW USER SESSION BLOCK (ADD THIS) ---
@@ -1752,25 +1848,62 @@ def render_position_correction(config_manager: ConfigManager):
                 
                 if st.button("Compare Positions", type="primary"):
                     with st.spinner("Fetching order book positions..."):
-                        # Initialize client
-                        json_config = config_manager.load_json_config()
-                        db_path_config = json_config.get('ORDER_BOOK_DB_PATH', 'order_book.db')
-                        if Path(db_path_config).is_absolute():
-                            db_path = db_path_config
-                        else:
-                            db_path = str(config_manager.path_resolver.get_database_path(db_path_config))
-                        
-                        client = OrderBookClient(db_path)
-                        orderbook_positions = asyncio.run(client.query_positions(selected_strategy))
-                        
-                        # Calculate differences using ONLY filtered positions
-                        differences = calculate_differences(filtered_positions, orderbook_positions)
-                        logger.info(f"Comparison complete: {len(differences)} discrepancies found")
-                        
-                        # Store in session state
-                        st.session_state.position_differences = differences
-                        st.session_state.comparison_done = True
-                        st.session_state.selected_strategy = selected_strategy
+                        try:
+                            # Initialize client
+                            json_config = config_manager.load_json_config()
+                            db_path_config = json_config.get('ORDER_BOOK_DB_PATH', 'order_book.db')
+                            if Path(db_path_config).is_absolute():
+                                db_path = db_path_config
+                            else:
+                                db_path = str(config_manager.path_resolver.get_database_path(db_path_config))
+                            
+                            # Check if database file exists
+                            if not Path(db_path).exists():
+                                st.error(f"❌ Database file not found: {db_path}")
+                                st.info("Please ensure the backend application has been started at least once to create the database.")
+                                return
+                            
+                            client = OrderBookClient(db_path)
+                            
+                            # Add progress indicator
+                            progress_bar = st.progress(0)
+                            status_text = st.empty()
+                            
+                            status_text.text("Connecting to database...")
+                            progress_bar.progress(25)
+                            
+                            # Use async helper to avoid event loop conflicts
+                            status_text.text("Querying positions...")
+                            progress_bar.progress(50)
+                            
+                            orderbook_positions = run_async_in_thread(client.query_positions(selected_strategy))
+                            
+                            status_text.text("Calculating differences...")
+                            progress_bar.progress(75)
+                            
+                            # Calculate differences using ONLY filtered positions
+                            differences = calculate_differences(filtered_positions, orderbook_positions)
+                            logger.info(f"Comparison complete: {len(differences)} discrepancies found")
+                            
+                            progress_bar.progress(100)
+                            status_text.text("Comparison complete!")
+                            
+                            # Store in session state
+                            st.session_state.position_differences = differences
+                            st.session_state.comparison_done = True
+                            st.session_state.selected_strategy = selected_strategy
+                            
+                            # Clear progress indicators
+                            progress_bar.empty()
+                            status_text.empty()
+                            
+                        except TimeoutError:
+                            st.error("❌ Operation timed out. The database query took too long.")
+                            st.info("This might indicate the backend application is not responding or the database is locked.")
+                        except Exception as e:
+                            logger.error(f"Error during position comparison: {e}")
+                            st.error(f"❌ Error comparing positions: {e}")
+                            st.info("Please ensure the backend application is running and the database is accessible.")
             else:
                 st.warning("No valid positions found in CSV file")
                         
@@ -1833,6 +1966,13 @@ def render_position_correction(config_manager: ConfigManager):
                 if st.button("🚀 Sync Orders", type="primary", width='stretch'):
                     with st.spinner(f"Sending synchronization orders for {strategy_name}..."):
                         try:
+                            # Add progress indicator
+                            progress_bar = st.progress(0)
+                            status_text = st.empty()
+                            
+                            status_text.text("Preparing orders...")
+                            progress_bar.progress(20)
+                            
                             # Prepare orders for sending - all should be for the selected strategy
                             orders_to_send = []
                             for diff in differences:
@@ -1854,18 +1994,42 @@ def render_position_correction(config_manager: ConfigManager):
                                 })
                             
                             if not orders_to_send:
+                                progress_bar.empty()
+                                status_text.empty()
                                 st.error("❌ No valid orders to send after filtering.")
                                 return
+                            
+                            status_text.text("Connecting to backend...")
+                            progress_bar.progress(40)
                             
                             # Initialize sender
                             json_config = config_manager.load_json_config()
                             zmq_address = json_config.get('ZEROMQ_ADDRESS')
                             
+                            if not zmq_address:
+                                progress_bar.empty()
+                                status_text.empty()
+                                st.error("❌ ZEROMQ_ADDRESS not configured in config.json")
+                                return
+                            
                             async def send_sync():
                                 async with ZeroMQSender(zmq_address) as sender:
                                     return await sender.send_orders(orders_to_send)
                             
-                            if asyncio.run(send_sync()):
+                            status_text.text(f"Sending {len(orders_to_send)} orders...")
+                            progress_bar.progress(70)
+                            
+                            # Use async helper to avoid event loop conflicts
+                            success = run_async_in_thread(send_sync())
+                            
+                            progress_bar.progress(100)
+                            status_text.text("Orders sent!")
+                            
+                            # Clear progress indicators
+                            progress_bar.empty()
+                            status_text.empty()
+                            
+                            if success:
                                 st.success(f"✅ Successfully sent {len(orders_to_send)} orders for synchronization of strategy '{strategy_name}'!")
                                 # Clear state
                                 del st.session_state.position_differences
@@ -1876,8 +2040,13 @@ def render_position_correction(config_manager: ConfigManager):
                             else:
                                 st.error("❌ Failed to send orders. Check if main application is running.")
                                 
+                        except TimeoutError:
+                            st.error("❌ Operation timed out. The order sending took too long.")
+                            st.info("This might indicate the backend application is not responding.")
                         except Exception as e:
-                            st.error(f"Error sending orders: {e}")
+                            logger.error(f"Error sending sync orders: {e}")
+                            st.error(f"❌ Error sending orders: {e}")
+                            st.info("Please ensure the backend application is running and ZeroMQ is accessible.")
 
 def render_single_order(config_manager: ConfigManager):
     """Render enhanced single order submission tab with proper dropdowns"""
@@ -1959,12 +2128,47 @@ def render_single_order(config_manager: ConfigManager):
                     async with ZeroMQSender(zmq_address) as sender:
                         return await sender.send_single_order(order)
                 
-                with st.spinner("Sending order..."):
-                    if asyncio.run(send_single()):
+                # Add progress indicator for single order
+                progress_bar = st.progress(0)
+                status_text = st.empty()
+                
+                try:
+                    status_text.text("Validating order...")
+                    progress_bar.progress(25)
+                    
+                    status_text.text("Connecting to backend...")
+                    progress_bar.progress(50)
+                    
+                    status_text.text("Sending order...")
+                    progress_bar.progress(75)
+                    
+                    # Use async helper to avoid event loop conflicts
+                    success = run_async_in_thread(send_single())
+                    
+                    progress_bar.progress(100)
+                    status_text.text("Order sent!")
+                    
+                    # Clear progress indicators
+                    progress_bar.empty()
+                    status_text.empty()
+                    
+                    if success:
                         st.success(f"✅ Order submitted successfully: {order_type} {quantity} {symbol}")
                         st.info("The order has been sent to the main application for processing.")
                     else:
                         st.error("❌ Failed to submit order. Check if main application is running.")
+                        
+                except TimeoutError:
+                    progress_bar.empty()
+                    status_text.empty()
+                    st.error("❌ Operation timed out. The order submission took too long.")
+                    st.info("This might indicate the backend application is not responding.")
+                except Exception as e:
+                    progress_bar.empty()
+                    status_text.empty()
+                    logger.error(f"Error sending single order: {e}")
+                    st.error(f"❌ Error submitting order: {e}")
+                    st.info("Please ensure the backend application is running and ZeroMQ is accessible.")
                     
             except Exception as e:
                 st.error(f"Error submitting order: {e}")
