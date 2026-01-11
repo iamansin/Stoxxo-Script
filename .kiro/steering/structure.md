@@ -8,7 +8,7 @@
 │   │   ├── main.py          # System orchestrator
 │   │   ├── config.py        # Configuration models
 │   │   ├── models.py        # Data models and enums
-│   │   ├── order_processor.py # Order processing logic
+│   │   ├── order_processor.py # Order processing logic 
 │   │   ├── log_listner.py   # File monitoring
 │   │   ├── adapters.py      # Trading platform adapters
 │   │   ├── cache_manager.py # Caching system

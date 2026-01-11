@@ -6,3 +6,11 @@ __pycache__/
 *.pyd
 test_folder/
 logs_folder/
+config.json
+config.yaml
+.kiro/
+
+# Distribution artifacts
+stoxxo-trading-app-dist/
+stoxxo-trading-app-v*.tar.gz
+stoxxo-trading-app-v*.zip

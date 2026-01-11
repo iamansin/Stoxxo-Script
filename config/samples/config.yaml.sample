@@ -1,0 +1,166 @@
+# ============================================
+# STOXXO TRADING STRATEGIES CONFIGURATION
+# ============================================
+# This is a sample strategy configuration file. Copy this to config/config.yaml
+# and update with your actual trading strategies and platform webhooks.
+
+# ============================================
+# TRADING STRATEGIES
+# ============================================
+# Define your trading strategies here. Each strategy can route orders to
+# multiple platforms (Tradetron and/or Algotest) with different multipliers.
+
+strategies:
+  # Example Strategy 1: Basic Algotest Integration
+  - name: SAMPLE_STRATEGY_1
+    # Tradetron webhook URLs (leave empty if not using Tradetron)
+    tradetron_urls: []
+    
+    # Algotest webhook URLs with multipliers
+    algotest_urls:
+      - url: https://orders.algotest.in/webhook/tv/tk-trade?token=YOUR_TOKEN_HERE&tag=YOUR_TAG_HERE
+        # Multiplier applied to order quantities (1 = no change, 2 = double, 0.5 = half)
+        multiplier: 1
+    
+    # Set to true to activate this strategy
+    active: false
+    
+    # Human-readable description of the strategy
+    description: Sample strategy for Nifty options trading with basic risk management
+  
+  # Example Strategy 2: Multi-Platform Strategy
+  - name: SAMPLE_STRATEGY_2
+    # Multiple Tradetron webhooks for redundancy
+    tradetron_urls:
+      - url: https://tradetron.tech/api/v1/webhooks/YOUR_WEBHOOK_ID_1
+        multiplier: 1
+      - url: https://tradetron.tech/api/v1/webhooks/YOUR_WEBHOOK_ID_2
+        multiplier: 0.5
+    
+    # Algotest webhooks
+    algotest_urls:
+      - url: https://orders.algotest.in/webhook/tv/tk-trade?token=YOUR_TOKEN_HERE&tag=YOUR_TAG_HERE
+        multiplier: 2
+    
+    active: false
+    description: Dual-platform strategy with position scaling across multiple accounts
+
+# ============================================
+# INDEX MAPPINGS
+# ============================================
+# Map index names to numeric identifiers used by trading platforms
+# These mappings are used for symbol parsing and order routing
+
+index_mappings:
+  NIFTY: '1'        # Nifty 50 Index
+  SENSEX: '2'       # BSE Sensex Index
+  BANKNIFTY: '3'    # Bank Nifty Index
+  FINNIFTY: '4'     # Fin Nifty Index
+  BANKEX: '5'       # BSE Bankex Index
+
+# ============================================
+# LOT SIZES
+# ============================================
+# Define the standard lot sizes for each index
+# Used for position sizing and risk calculations
+
+lot_sizes:
+  NIFTY: 75         # Nifty 50 lot size
+  BANKNIFTY: 35     # Bank Nifty lot size
+  FINNIFTY: 65      # Fin Nifty lot size
+  SENSEX: 20        # Sensex lot size
+  BANKEX: 30        # Bankex lot size
+
+# ============================================
+# MONTHLY EXPIRY DATES
+# ============================================
+# Define monthly expiry dates for each index
+# Format: YY-MM-DD (e.g., 25-01-30 = January 30, 2025)
+# Update these dates at the beginning of each quarter
+
+monthly_expiry:
+  NIFTY:
+    JAN: 25-01-30   # Last Thursday of January
+    FEB: 25-02-27   # Last Thursday of February
+    MAR: 25-03-27   # Last Thursday of March
+    APR: 25-04-24   # Last Thursday of April
+    MAY: 25-05-29   # Last Thursday of May
+    JUN: 25-06-26   # Last Thursday of June
+    JUL: 25-07-31   # Last Thursday of July
+    AUG: 25-08-28   # Last Thursday of August
+    SEP: 25-09-25   # Last Thursday of September
+    OCT: 25-10-30   # Last Thursday of October
+    NOV: 25-11-27   # Last Thursday of November
+    DEC: 25-12-25   # Last Thursday of December
+  
+  BANKNIFTY:
+    JAN: 25-01-29   # Last Wednesday of January
+    FEB: 25-02-26   # Last Wednesday of February
+    MAR: 25-03-26   # Last Wednesday of March
+    APR: 25-04-30   # Last Wednesday of April
+    MAY: 25-05-28   # Last Wednesday of May
+    JUN: 25-06-25   # Last Wednesday of June
+    JUL: 25-07-30   # Last Wednesday of July
+    AUG: 25-08-27   # Last Wednesday of August
+    SEP: 25-09-24   # Last Wednesday of September
+    OCT: 25-10-29   # Last Wednesday of October
+    NOV: 25-11-26   # Last Wednesday of November
+    DEC: 25-12-31   # Last Wednesday of December
+  
+  FINNIFTY:
+    JAN: 25-01-28   # Last Tuesday of January
+    FEB: 25-02-25   # Last Tuesday of February
+    MAR: 25-03-25   # Last Tuesday of March
+    APR: 25-04-29   # Last Tuesday of April
+    MAY: 25-05-27   # Last Tuesday of May
+    JUN: 25-06-24   # Last Tuesday of June
+    JUL: 25-07-29   # Last Tuesday of July
+    AUG: 25-08-26   # Last Tuesday of August
+    SEP: 25-09-30   # Last Tuesday of September
+    OCT: 25-10-28   # Last Tuesday of October
+    NOV: 25-11-25   # Last Tuesday of November
+    DEC: 25-12-30   # Last Tuesday of December
+  
+  SENSEX:
+    JAN: 25-01-30   # Last Thursday of January
+    FEB: 25-02-27   # Last Thursday of February
+    MAR: 25-03-27   # Last Thursday of March
+    APR: 25-04-24   # Last Thursday of April
+    MAY: 25-05-29   # Last Thursday of May
+    JUN: 25-06-26   # Last Thursday of June
+    JUL: 25-07-31   # Last Thursday of July
+    AUG: 25-08-28   # Last Thursday of August
+    SEP: 25-09-25   # Last Thursday of September
+    OCT: 25-10-30   # Last Thursday of October
+    NOV: 25-11-27   # Last Thursday of November
+    DEC: 25-12-25   # Last Thursday of December
+
+# ============================================
+# CONFIGURATION NOTES
+# ============================================
+# 
+# 1. WEBHOOK SECURITY:
+#    - Keep your webhook URLs and tokens secure
+#    - Never commit actual tokens to version control
+#    - Use environment variables for sensitive data in production
+#
+# 2. MULTIPLIERS:
+#    - Use multipliers to scale position sizes across accounts
+#    - Example: multiplier=2 doubles the order quantity
+#    - Useful for proportional allocation across multiple accounts
+#
+# 3. STRATEGY ACTIVATION:
+#    - Set active=true only for strategies you want to trade
+#    - Inactive strategies are ignored by the order processor
+#    - Use this to quickly enable/disable strategies without deleting config
+#
+# 4. EXPIRY DATES:
+#    - Update expiry dates at the start of each quarter
+#    - Incorrect dates will cause symbol parsing errors
+#    - Verify dates against exchange calendars
+#
+# 5. LOT SIZES:
+#    - Lot sizes change periodically - verify with exchange
+#    - Incorrect lot sizes affect position calculations
+#    - Update when exchange announces changes
+#
